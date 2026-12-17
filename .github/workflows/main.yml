@@ -3,76 +3,67 @@ name: Build WebPortfolioManager
 on:
   workflow_dispatch:
   push:
-  schedule:
-    - cron: "0 0 * * *"
+    branches: [main]
+
+# Read-only token; this workflow only builds and uploads artifacts.
+permissions:
+  contents: read
+
+# A newer push supersedes an in-flight build of the same ref.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: build (${{ matrix.artifact_name }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             artifact_name: windows
-
           - os: ubuntu-latest
             artifact_name: linux
-
-          - os: macos-latest
-            artifact_name: macos
+          # Pin the macOS version instead of macos-latest so the image
+          # doesn't change under us; macos-26 is the current arm64 image.
+          - os: macos-26
+            artifact_name: macos-arm64
+          # Intel pool is separate from the capacity-constrained arm64
+          # pool, and gives Intel Macs a native binary.
+          - os: macos-26-intel
+            artifact_name: macos-x64
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
 
     steps:
-      - name: Checkout current repository
-        uses: actions/checkout@v4
-
-      - name: Clone WebPortfolioManager
-        run: git clone https://github.com/F1dg3tXD/WebPortfolioManager.git
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
-          cache-dependency-path: WebPortfolioManager/manage/package-lock.json
+          cache-dependency-path: manage/package-lock.json
 
       - name: Install dependencies
-        working-directory: WebPortfolioManager/manage
-        run: npm install
+        working-directory: manage
+        run: npm ci
 
       - name: Build application
-        working-directory: WebPortfolioManager/manage
+        working-directory: manage
         run: npm run build
 
       - name: Show build output
-        working-directory: WebPortfolioManager/manage
-        run: |
-          echo "=== DIST ==="
-          ls -R dist || true
-          echo "=== BUILD ==="
-          ls -R build || true
-          echo "=== OUT ==="
-          ls -R out || true
+        working-directory: manage
+        shell: bash
+        run: ls -R dist
 
-      - name: Upload macOS artifact
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
         with:
           name: WebPortfolioManager-${{ matrix.artifact_name }}
-          path: |
-            WebPortfolioManager/manage/dist/**
-            WebPortfolioManager/manage/build/**
-            WebPortfolioManager/manage/out/**
-          if-no-files-found: warn
-
-      - name: Upload Windows/Linux artifacts
-        if: runner.os != 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: WebPortfolioManager-${{ matrix.artifact_name }}
-          path: |
-            WebPortfolioManager/manage/dist/**
-            WebPortfolioManager/manage/build/**
-            WebPortfolioManager/manage/out/**
-          if-no-files-found: warn
+          path: manage/dist/**
+          if-no-files-found: error

@@ -100,6 +100,12 @@ const appBin = join(DIST, appBinaryName(TARGET));
 copyFileSync(thinnedBin, appBin);
 rmSync(thinnedBin);
 
+// Node's SEA docs require removing the existing signature before
+// injection on macOS; postject cannot modify a signed Mach-O binary.
+if (TARGET.startsWith("macos")) {
+  run(`codesign --remove-signature "${appBin}"`);
+}
+
 const blobPath = join(DIST, "sea-prep.blob");
 const sentinel = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
 const extra = TARGET.startsWith("macos") ? "--macho-segment-name NODE_SEA" : "";
